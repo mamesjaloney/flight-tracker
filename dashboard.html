@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Flight Tracker Dashboard</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; background: #0d1117; color: #e6edf3; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; overflow: hidden; }
+#app { display: flex; flex-direction: column; height: 100vh; }
+#main { display: flex; flex: 1; overflow: hidden; }
+#map-panel { flex: 1; position: relative; overflow: hidden; }
+#map-svg { width: 100%; height: 100%; display: block; }
+#flight-panel { width: 285px; background: #161b22; border-left: 1px solid #30363d; display: flex; flex-direction: column; overflow: hidden; flex-shrink: 0; }
+#panel-header { padding: 12px 16px; border-bottom: 1px solid #30363d; flex-shrink: 0; }
+#panel-header h2 { font-size: 10px; font-weight: 500; color: #8b949e; letter-spacing: 1px; text-transform: uppercase; }
+#panel-header .count { font-size: 22px; font-weight: 600; color: #e6edf3; margin-top: 2px; }
+#flight-list { flex: 1; overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+#flight-list::-webkit-scrollbar { width: 3px; }
+#flight-list::-webkit-scrollbar-thumb { background: #30363d; border-radius: 2px; }
+.flight-item { padding: 9px 16px; border-bottom: 1px solid #21262d; cursor: pointer; transition: background 0.12s; border-left: 3px solid transparent; }
+.flight-item:hover { background: #1c2128; }
+.flight-item.active { background: #1c2128; }
+.flight-item.t-commercial.active { border-left-color: var(--fc); }
+.flight-item.t-military { border-left-color: #f78166; }
+.flight-item.t-helicopter { border-left-color: #3fb950; }
+.flight-item.t-unknown { border-left-color: #8b949e; }
+.ftop { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
+.callsign { font-size: 13px; font-weight: 600; }
+.fdist { font-size: 11px; color: #8b949e; }
+.fairline { font-size: 11px; color: #8b949e; margin-bottom: 2px; display: flex; align-items: center; gap: 5px; }
+.froute { font-size: 11px; color: #58a6ff; margin-bottom: 3px; }
+.fstats { display: flex; gap: 8px; font-size: 11px; color: #8b949e; }
+.fstats b { color: #c9d1d9; font-weight: 500; }
+.badge { font-size: 9px; padding: 1px 5px; border-radius: 3px; font-weight: 600; }
+.badge-com { background: rgba(88,166,255,0.12); color: #8b949e; }
+.badge-mil { background: rgba(247,129,102,0.2); color: #f78166; }
+.badge-unk { background: rgba(139,148,158,0.15); color: #8b949e; }
+.badge-heli { background: rgba(63,185,80,0.15); color: #3fb950; }
+#detail-panel { padding: 12px 16px; border-top: 1px solid #30363d; flex-shrink: 0; }
+#detail-panel h3 { font-size: 10px; color: #8b949e; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
+.dgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ditem .dlabel { font-size: 10px; color: #8b949e; }
+.ditem .dvalue { font-size: 12px; font-weight: 500; color: #e6edf3; }
+#bottom-bar { height: 52px; background: #161b22; border-top: 1px solid #30363d; display: flex; align-items: center; flex-shrink: 0; overflow: hidden; }
+#counter-viewport { flex: 1; height: 100%; overflow: hidden; position: relative; }
+.counter-slide { position: absolute; width: 100%; height: 100%; display: flex; align-items: center; padding: 0 16px; gap: 14px; font-size: 13px; color: #8b949e; transition: transform 0.5s cubic-bezier(0.4,0,0.2,1); }
+#counter-slide-1 { transform: translateY(0); }
+#counter-slide-2 { transform: translateY(100%); }
+.bstat { display: flex; align-items: center; gap: 5px; }
+.bdot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.bval { color: #e6edf3; font-weight: 600; }
+.bsep { color: #30363d; }
+.daily-label { color: #8b949e; font-weight: 500; letter-spacing: 0.5px; }
+#clock { font-weight: 500; color: #c9d1d9; font-variant-numeric: tabular-nums; padding-right: 16px; flex-shrink: 0; font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="main">
+    <div id="map-panel"><svg id="map-svg"></svg></div>
+    <div id="flight-panel">
+      <div id="panel-header">
+        <h2>Aircraft in range</h2>
+        <div class="count" id="flight-count">12 aircraft</div>
+      </div>
+      <div id="flight-list"></div>
+      <div id="detail-panel" style="display:none">
+        <h3>Selected flight</h3>
+        <div class="dgrid" id="detail-grid"></div>
+      </div>
+    </div>
+  </div>
+  <div id="bottom-bar">
+    <div id="counter-viewport">
+      <div id="counter-slide-1" class="counter-slide">
+        <span class="daily-label">Daily count</span>
+        <span class="bsep">|</span>
+        <div class="bstat"><div class="bdot" style="background:#58a6ff"></div><span class="bval" id="cnt-com">0</span><span>commercial</span></div>
+        <span class="bsep">|</span>
+        <div class="bstat"><div class="bdot" style="background:#f78166"></div><span class="bval" id="cnt-mil">0</span><span>military</span></div>
+        <span class="bsep">|</span>
+        <div class="bstat"><div class="bdot" style="background:#3fb950"></div><span class="bval" id="cnt-heli">0</span><span>helicopters</span></div>
+        <span class="bsep">|</span>
+        <div class="bstat"><div class="bdot" style="background:#8b949e"></div><span class="bval" id="cnt-unk">0</span><span>unknown</span></div>
+      </div>
+      <div id="counter-slide-2" class="counter-slide">
+        <span class="daily-label">Aircraft types</span>
+        <span class="bsep">|</span>
+        <span id="brand-counts"></span>
+      </div>
+    </div>
+    <div id="clock"></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<script>
+const HOME_LAT = 39.8719, HOME_LON = -75.2411;
+const RADIUS_MI = 40;
+let selected = null, projFn = null; // selected = hex string or null
+
+// SVG icon definitions (viewBox info for each)
+const ICONS = {
+  // home: viewBox 0 0 24 24, stroke-based
+  home: { vb:[0,0,24,24], stroke:true, paths:[
+    'M19 9L19 17C19 18.8856 19 19.8284 18.4142 20.4142C17.8284 21 16.8856 21 15 21L14 21L10 21L9 21C7.11438 21 6.17157 21 5.58579 20.4142C5 19.8284 5 18.8856 5 17L5 9',
+    'M3 11L7.5 7L10.6713 4.18109C11.429 3.50752 12.571 3.50752 13.3287 4.18109L16.5 7L21 11',
+    'M10 21V17C10 15.8954 10.8954 15 12 15V15C13.1046 15 14 15.8954 14 17V21'
+  ]},
+  // airport: viewBox 0 0 32 32, filled
+  airport: { vb:[0,0,32,32], stroke:false, paths:[
+    'M30,15h-6.07A8.0076,8.0076,0,0,0,17,8.0693V2H15V8.0693A8.0076,8.0076,0,0,0,8.07,15H2v2H8.07A8.0076,8.0076,0,0,0,15,23.9307V30h2V23.9307A8.0076,8.0076,0,0,0,23.9305,17H30ZM16,22a6,6,0,1,1,6-6A6.0066,6.0066,0,0,1,16,22Z'
+  ]},
+  // helicopter: viewBox 0 -8 72 72, filled
+  heli: { vb:[0,-8,72,72], stroke:false, paths:[
+    'M60.64,28.1a1.24,1.24,0,0,0-1.27-1.22l-14.89-.33c.61-.91,1.51-2.05,2.78-3.57,6.16-7.36,4.19-9.8,4.19-9.8s-2.28-2-9.91,3.84c-1.31,1-2.34,1.76-3.19,2.31l.3-14.09a1.19,1.19,0,1,0-2.38,0l-.34,15.33c-2,.44-3-1.25-7.33-3.31,0,0-2.34.91-2.86,2.77a39.41,39.41,0,0,1,3.39,6.24l-14.5-.31a1.2,1.2,0,1,0-.05,2.39l14.6.31a1.28,1.28,0,0,0,.35.59L19.84,41.61l-4.57-3.24.54-1.25S12,39.7,11.5,41.34l-.14,2,1.37-.48.41-1.31L16,45.91s-.79.9-.24,1.47,1.55-.1,1.55-.1l4.35,3.1-1.32.35-.54,1.35,2,0c1.65-.39,4.4-4.13,4.4-4.13l-1.28.49-3-4.71,12.81-9.15a1.31,1.31,0,0,0,1,.45l-.32,15a1.19,1.19,0,1,0,2.38,0L38,35.23a42.17,42.17,0,0,1,5.67,3.47c1.88-.44,2.87-2.75,2.87-2.75-1.71-4.1-3.24-5.34-3.09-7l15.87.34A1.25,1.25,0,0,0,60.64,28.1Z'
+  ]},
+  // fighter jet: viewBox 0 0 14 14, filled
+  fighter: { vb:[0,0,14,14], stroke:false, paths:[
+    'M 11.2,6.4 8.8,6.1 7.9,5.8 7.45,5.8 5.2592125,3.025 l 0.7407937,0 C 6.2187438,3.025 6.4,2.97578 6.4,2.9125 6.4,2.84922 6.2187438,2.8 6.0000062,2.8 L 3.85,2.8 l 0,0.225 0.3,0 0,3.075 -0.9,0 L 1.9999937,4.6 1.3500062,4.6 1.15,4.80001 1.15,6.1 l 0.15,0 0,0.3 0.9,0 0,0.05 -1.2,0.15 0,0.8 1.2,0.15 0,0.05 -0.9,0 0,0.3 -0.15,0 0,1.29999 L 1.3500062,9.4 2.0000125,9.4 3.25,7.9 l 0.9,0 0,3.075 -0.3,0 0,0.225 2.1500062,0 C 6.2187625,11.2 6.4,11.15078 6.4,11.0875 6.4,11.0242 6.2187438,10.975 6.0000062,10.975 l -0.7407937,0 L 7.45,8.2 7.9,8.2 8.8,7.9 11.2,7.6 C 13,7.20001 13,7.10157 13,7 13,6.89843 13,6.79999 11.2,6.4 Z'
+  ]},
+  // plane: viewBox 0 0 32 32, filled
+  plane: { vb:[0,0,32,32], stroke:false, paths:[
+    'M12.25 8.719l-0.469 0.469 4 0.344 2.406-2.406c0.375-0.375 1.063-0.938 2.063-1.563s1.656-0.813 1.906-0.563c0.688 0.688 0 2.031-2.063 4.063l-2.375 2.375 0.344 4 0.469-0.438c0.375-0.406 0.781-0.406 1.094-0.094 0.375 0.375 0.219 0.906-0.531 1.656l-0.75 0.781 0.375 2.688 0.531-0.563c0.344-0.375 0.719-0.375 1.063-0.063 0.375 0.375 0.313 0.844-0.188 1.344l-1.125 1.125c0.438 3 0.5 4.688 0.156 5.031-0.156 0.125-0.375 0.25-0.688 0.313-0.281 0.031-0.531 0-0.688-0.125-0.125-0.156-0.313-0.719-0.5-1.688-0.219-1-0.75-2.688-1.688-5.063-0.906-2.406-1.563-3.75-1.875-4.094-0.125-0.125-0.313-0.125-0.531 0-0.219 0.094-1 0.75-2.25 1.969-1.25 1.25-2.406 2.25-3.5 3.031-0.031 0.188 0.063 0.813 0.219 1.844s0.219 1.719 0.188 1.969c-0.063 0.25-0.313 0.594-0.719 1-0.219 0.219-0.375 0.344-0.531 0.375-0.406-0.406-1.031-1.719-1.875-3.875-2.344-1.031-3.625-1.688-3.875-1.938 0-0.125 0.125-0.313 0.344-0.531 0.406-0.406 0.75-0.656 1.031-0.688 0.25-0.063 0.906 0.031 1.938 0.219 1.031 0.156 1.656 0.219 1.875 0.219 0.75-1.125 2.156-2.781 4.344-4.969 0.625-0.688 0.813-1.125 0.594-1.344-0.313-0.344-1.688-0.969-4.063-1.875-2.406-0.906-4.063-1.5-5.063-1.688-1-0.219-1.563-0.375-1.688-0.531-0.156-0.125-0.188-0.375-0.125-0.688 0.031-0.313 0.156-0.531 0.313-0.688 0.313-0.313 2-0.281 5.031 0.156l1.094-1.125c0.5-0.469 0.969-0.531 1.344-0.156 0.344 0.313 0.313 0.688-0.031 1.031l-0.563 0.531 2.688 0.375 0.75-0.719c0.75-0.75 1.281-0.906 1.656-0.531 0.344 0.344 0.313 0.688-0.063 1.094z'
+  ]},
+};
+
+// Draws an SVG icon centered at (cx,cy) with given size, color, and rotation
+function drawIcon(parent, iconKey, cx, cy, size, color, rotateDeg) {
+  const ic = ICONS[iconKey];
+  const [vx, vy, vw, vh] = ic.vb;
+  const scale = size / Math.max(vw, vh);
+  const tx = cx - (vx + vw/2) * scale;
+  const ty = cy - (vy + vh/2) * scale;
+  const rot = rotateDeg ? `rotate(${rotateDeg},${cx},${cy})` : '';
+  const g = parent.append('g').attr('transform', `translate(${tx},${ty}) scale(${scale}) ${rot ? '' : ''}`);
+  const gRot = rot ? parent.append('g').attr('transform', rot) : null;
+  const target = gRot || g;
+
+  // Re-apply transform with rotation properly
+  const g2 = parent.append('g')
+    .attr('transform', `translate(${cx},${cy}) rotate(${rotateDeg||0}) translate(${-cx},${-cy}) translate(${tx},${ty}) scale(${scale})`);
+
+  ic.paths.forEach(d => {
+    const el = g2.append('path').attr('d', d);
+    if (ic.stroke) {
+      el.attr('fill','none').attr('stroke',color).attr('stroke-width',2)
+        .attr('stroke-linecap','round').attr('stroke-linejoin','round');
+    } else {
+      el.attr('fill',color).attr('stroke','none');
+    }
+  });
+  return g2;
+}
+
+const AIRLINE_COLORS = {
+  AAL:'#1E90FF', UAL:'#0033A0', DAL:'#e52a2a', SWA:'#E51D23',
+  JBU:'#00C4B4', ASA:'#0095CA', NKS:'#FFD100', FFT:'#00843D',
+  FDX:'#FF6200', UPS:'#D4A017', SKW:'#6C4F9E', RPA:'#9B7FD4',
+  ENY:'#C4A020', WJA:'#E31837', ACA:'#D31F31', BAW:'#075AAA',
+  DLH:'#FFC72C', AFR:'#002157', KLM:'#00A1DE', UAE:'#C69B4C',
+};
+const AIRLINE_NAMES = {
+  AAL:'American', UAL:'United', DAL:'Delta', SWA:'Southwest',
+  JBU:'JetBlue', ASA:'Alaska', NKS:'Spirit', FFT:'Frontier',
+  FDX:'FedEx', UPS:'UPS', SKW:'SkyWest', RPA:'Republic',
+};
+const MIL_HEX = ['AE'];
+const MIL_CS = ['RCH','PAT','HUNT','EVAC','SNTRY','NAVY','USAF','USCG','DUKE','REACH','EXEC'];
+const AIRPORTS = [
+  { code:'PHL', lat:39.8719, lon:-75.2411, major:true },
+  { code:'PNE', lat:40.0819, lon:-75.0108, major:false },
+  { code:'TTN', lat:40.2767, lon:-74.8135, major:false },
+  { code:'ILG', lat:39.6788, lon:-75.6065, major:false },
+  { code:'ABE', lat:40.6521, lon:-75.4408, major:false },
+  { code:'LNS', lat:40.1217, lon:-76.2960, major:false },
+  { code:'ACY', lat:39.4576, lon:-74.5772, major:false },
+];
+let FLIGHTS = [];
+let dailyBrands = {};
+function extractBrand(t) {
+  if (!t) return '';
+  const w = t.split(' ')[0];
+  return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+}
+function loadDailyCounts() {
+  try {
+    const stored = JSON.parse(localStorage.getItem('flightDaily') || 'null');
+    if (stored && stored.date === new Date().toDateString()) {
+      const brands = {};
+      for (const [b, hexes] of Object.entries(stored.brands || {})) brands[b] = new Set(hexes);
+      dailyBrands = brands;
+      return {
+        commercial: new Set(stored.commercial),
+        military:   new Set(stored.military),
+        helicopter: new Set(stored.helicopter),
+        unknown:    new Set(stored.unknown)
+      };
+    }
+  } catch(e) {}
+  dailyBrands = {};
+  return { commercial: new Set(), military: new Set(), helicopter: new Set(), unknown: new Set() };
+}
+function saveDailyCounts() {
+  const brandsObj = {};
+  for (const [b, s] of Object.entries(dailyBrands)) brandsObj[b] = [...s];
+  localStorage.setItem('flightDaily', JSON.stringify({
+    date:       new Date().toDateString(),
+    commercial: [...dailySeen.commercial],
+    military:   [...dailySeen.military],
+    helicopter: [...dailySeen.helicopter],
+    unknown:    [...dailySeen.unknown],
+    brands:     brandsObj
+  }));
+}
+let dailySeen = loadDailyCounts();
+
+async function fetchAircraft() {
+  try {
+    const res = await fetch('http://localhost:8080/aircraft_enriched.json');
+    const data = await res.json();
+    // Reset at midnight
+    const today = new Date().toDateString();
+    try { const s=JSON.parse(localStorage.getItem('flightDaily')||'null'); if(s&&s.date!==today){dailySeen={commercial:new Set(),military:new Set(),helicopter:new Set(),unknown:new Set()};dailyBrands={};} } catch(e) {}
+    FLIGHTS = (data.aircraft || [])
+      .filter(a => a.lat != null && a.lon != null)
+      .map(a => {
+        const callsign = (a.flight || '').trim();
+        const icao = callsign.length >= 3 ? callsign.slice(0,3).toUpperCase() : '';
+        const alt = a.alt_baro || a.alt_geom || 0;
+        const spd = Math.round(a.gs || 0);
+        const track = a.track || 0;
+        const vrate = a.baro_rate || 0;
+        const cat = a.category || '';
+        const dist = haversine(HOME_LAT, HOME_LON, a.lat, a.lon);
+        const type = getType({ hex: a.hex, callsign, icao, cat });
+        if (dailySeen[type]) dailySeen[type].add(a.hex);
+        const orig = (a.orig && a.dest && a.orig !== a.dest) ? a.orig : '???';
+        const dest = (a.orig && a.dest && a.orig !== a.dest) ? a.dest : '???';
+        const airlineName = a.airline_name || '';
+        const aircraftType = a.aircraft_type || '';
+        const brand = extractBrand(aircraftType);
+        if (brand) { if (!dailyBrands[brand]) dailyBrands[brand] = new Set(); dailyBrands[brand].add(a.hex); }
+        return { hex: a.hex, callsign, icao, orig, dest, alt, spd, track, lat: a.lat, lon: a.lon, vrate, cat, dist, type, airlineName, aircraftType };
+      });
+    FLIGHTS.sort((a,b) => a.dist - b.dist);
+    if (selected && !FLIGHTS.find(f => f.hex === selected)) selected = null;
+    document.getElementById('cnt-com').textContent  = dailySeen.commercial.size;
+    document.getElementById('cnt-mil').textContent  = dailySeen.military.size;
+    document.getElementById('cnt-heli').textContent = dailySeen.helicopter.size;
+    document.getElementById('cnt-unk').textContent  = dailySeen.unknown.size;
+    saveDailyCounts();
+    renderBrands();
+    drawPlanes(); renderList(); renderDetail();
+  } catch(e) { console.warn('dump1090 fetch failed:', e); }
+}
+
+function isMilitary(hex,cs) {
+  if(hex&&MIL_HEX.some(p=>hex.toUpperCase().startsWith(p)))return true;
+  if(cs&&MIL_CS.some(p=>cs.toUpperCase().startsWith(p)))return true;
+  return false;
+}
+function getType(f) {
+  if(f.cat==='A7')return'helicopter';
+  if(isMilitary(f.hex,f.callsign))return'military';
+  if(!f.callsign||!f.icao)return'unknown';
+  return'commercial';
+}
+function getColor(f) {
+  if(f.type==='military')return'#f78166';
+  if(f.type==='helicopter')return'#3fb950';
+  if(f.type==='unknown')return'#8b949e';
+  return AIRLINE_COLORS[f.icao]||'#58a6ff';
+}
+function haversine(la1,lo1,la2,lo2) {
+  const R=3958.8,dL=(la2-la1)*Math.PI/180,dO=(lo2-lo1)*Math.PI/180;
+  const a=Math.sin(dL/2)**2+Math.cos(la1*Math.PI/180)*Math.cos(la2*Math.PI/180)*Math.sin(dO/2)**2;
+  return R*2*Math.asin(Math.sqrt(a));
+}
+
+// FLIGHTS populated by fetchAircraft()
+
+const svg = d3.select('#map-svg');
+const mapPanel = document.getElementById('map-panel');
+
+function makeProj(w,h) {
+  const degPerPx=RADIUS_MI/57.3/(Math.min(w,h)/2)*1.08;
+  return d3.geoMercator().center([HOME_LON,HOME_LAT]).scale(1/degPerPx/Math.PI*180).translate([w/2,h/2]);
+}
+function ll2px(lat,lon){return projFn?projFn([lon,lat]):[0,0];}
+
+function drawPlanes() {
+  const join = svg.selectAll('.plane-g').data(FLIGHTS, d => d.hex);
+
+  join.exit().remove();
+
+  const entered = join.enter()
+    .append('g').attr('class','plane-g').attr('cursor','pointer')
+    .attr('transform', d => { const [px,py]=ll2px(d.lat,d.lon); return `translate(${px},${py})`; })
+    .on('click', (event,d) => { selected=selected===d.hex?null:d.hex; drawPlanes();renderList();renderDetail(); });
+
+  const all = entered.merge(join);
+
+  // Smoothly transition each plane to its new position
+  all.transition().duration(1800).ease(d3.easeLinear)
+    .attr('transform', d => { const [px,py]=ll2px(d.lat,d.lon); return `translate(${px},${py})`; });
+
+  // Redraw icon contents immediately (handles heading and selection changes)
+  all.each(function(d) {
+    const g = d3.select(this);
+    g.selectAll('*').remove();
+    const col=getColor(d);
+    const isSel=selected===d.hex;
+    const isHeli=d.type==='helicopter';
+    const isMil=d.type==='military';
+    const sz=isSel?28:22;
+    const label=(d.orig!=='???'&&d.dest!=='???')?`${d.orig}→${d.dest}`:(d.callsign||d.hex.toUpperCase().slice(0,6));
+    if(isSel){
+      g.append('circle').attr('cx',0).attr('cy',0).attr('r',sz+6)
+        .attr('fill','none').attr('stroke',col).attr('stroke-width',1.5)
+        .attr('opacity',0.5).attr('stroke-dasharray','3 3');
+    }
+    let iconKey, rotOffset;
+    if(isHeli){ iconKey='heli'; rotOffset=d.track-90; }
+    else if(isMil){ iconKey='fighter'; rotOffset=d.track-90; }
+    else { iconKey='plane'; rotOffset=d.track-45; }
+    drawIcon(g, iconKey, 0, 0, sz, col, rotOffset);
+    g.append('text').attr('x',sz*0.75).attr('y',-sz*0.3)
+      .attr('fill',col).attr('font-size',isSel?12:11).attr('font-weight',600)
+      .attr('font-family','-apple-system,sans-serif')
+      .style('filter','drop-shadow(0 1px 3px rgba(0,0,0,0.95))')
+      .text(label);
+    g.append('text').attr('x',sz*0.75).attr('y',sz*0.6)
+      .attr('fill','rgba(180,180,180,0.65)').attr('font-size',9)
+      .attr('font-family','-apple-system,sans-serif')
+      .text((d.alt/1000).toFixed(0)+'k ft');
+  });
+}
+
+function draw(us) {
+  const w=mapPanel.clientWidth,h=mapPanel.clientHeight;
+  svg.attr('width',w).attr('height',h);
+  svg.selectAll('*').remove();
+  projFn=makeProj(w,h);
+  const path=d3.geoPath().projection(projFn);
+
+  svg.selectAll('.state').data(topojson.feature(us,us.objects.states).features)
+    .join('path').attr('class','state').attr('d',path)
+    .attr('fill','#0e1218').attr('stroke','#1a2030').attr('stroke-width',0.5);
+
+  svg.append('path').datum(topojson.mesh(us,us.objects.states,(a,b)=>a!==b))
+    .attr('d',path).attr('fill','none').attr('stroke','#222c3c').attr('stroke-width',1);
+
+  const [hx,hy]=ll2px(HOME_LAT,HOME_LON);
+
+  [10,20,30].forEach(mi=>{
+    const ex=ll2px(HOME_LAT,HOME_LON+mi/57.3/Math.cos(HOME_LAT*Math.PI/180));
+    svg.append('circle').attr('cx',hx).attr('cy',hy).attr('r',Math.abs(ex[0]-hx))
+      .attr('fill','none').attr('stroke','rgba(255,255,255,0.04)').attr('stroke-width',0.5);
+  });
+  const ex40=ll2px(HOME_LAT,HOME_LON+40/57.3/Math.cos(HOME_LAT*Math.PI/180));
+  svg.append('circle').attr('cx',hx).attr('cy',hy).attr('r',Math.abs(ex40[0]-hx))
+    .attr('fill','none').attr('stroke','rgba(88,166,255,0.2)').attr('stroke-width',1)
+    .attr('stroke-dasharray','5 5');
+
+  svg.append('line').attr('x1',hx).attr('y1',0).attr('x2',hx).attr('y2',h)
+    .attr('stroke','rgba(255,255,255,0.03)').attr('stroke-width',0.5);
+  svg.append('line').attr('x1',0).attr('y1',hy).attr('x2',w).attr('y2',hy)
+    .attr('stroke','rgba(255,255,255,0.03)').attr('stroke-width',0.5);
+
+  // Airport icons
+  AIRPORTS.forEach(ap=>{
+    const [ax,ay]=ll2px(ap.lat,ap.lon);
+    const sz=ap.major?16:12;
+    const col=ap.major?'rgba(88,166,255,0.7)':'rgba(88,166,255,0.4)';
+    const ag=svg.append('g').attr('cursor','default');
+    drawIcon(ag,'airport',ax,ay,sz,col,0);
+    svg.append('text').attr('x',ax+sz*0.6).attr('y',ay+4)
+      .attr('fill',col).attr('font-size',ap.major?11:9)
+      .attr('font-weight',ap.major?600:400)
+      .attr('font-family','-apple-system,sans-serif')
+      .text(ap.code);
+  });
+
+  // Home icon
+  const homeG=svg.append('g');
+  drawIcon(homeG,'home',hx,hy,20,'#ffffff',0);
+
+  drawPlanes();
+}
+
+function renderList() {
+  const list=document.getElementById('flight-list');
+  list.innerHTML='';
+  document.getElementById('flight-count').textContent=FLIGHTS.length+' aircraft';
+  FLIGHTS.forEach((f)=>{
+    const el=document.createElement('div');
+    const col=getColor(f);
+    el.className=`flight-item t-${f.type}${selected===f.hex?' active':''}`;
+    el.style.setProperty('--fc',col);
+    const label=f.callsign||f.hex.toUpperCase().slice(0,6);
+    const airline=f.airlineName||(f.type==='military'?'Military / Govt':f.type==='helicopter'?'Helicopter':f.type==='unknown'?'Unknown':f.icao||'');
+    const route=f.orig!=='???'?`${f.orig} → ${f.dest}`:'Route unknown';
+    const bc=f.type==='military'?'badge-mil':f.type==='helicopter'?'badge-heli':f.type==='unknown'?'badge-unk':'badge-com';
+    const bt=f.type==='military'?'MILITARY':f.type==='helicopter'?'HELI':f.type==='unknown'?'UNKNOWN':'COMMERCIAL';
+    const vr=f.vrate>200?'↑':f.vrate<-200?'↓':'→';
+    el.innerHTML=`
+      <div class="ftop"><span class="callsign" style="color:${col}">${label}</span><span class="fdist">${f.dist.toFixed(1)} mi</span></div>
+      <div class="fairline">${airline} <span class="badge ${bc}">${bt}</span></div>
+      <div class="froute">${route}</div>
+      <div class="fstats"><b>${f.alt.toLocaleString()} ft</b><span>·</span><b>${f.spd} kt</b><span>·</span><b>${vr}</b></div>`;
+    el.onclick=()=>{selected=selected===f.hex?null:f.hex;renderList();renderDetail();drawPlanes();};
+    list.appendChild(el);
+  });
+}
+
+function renderDetail() {
+  const panel=document.getElementById('detail-panel');
+  if(!selected){panel.style.display='none';return;}
+  const f=FLIGHTS.find(x=>x.hex===selected);
+  if(!f){panel.style.display='none';return;}
+  panel.style.display='block';
+  const vr=f.vrate>0?`+${f.vrate}`:`${f.vrate}`;
+  document.getElementById('detail-grid').innerHTML=`
+    <div class="ditem"><div class="dlabel">Altitude</div><div class="dvalue">${f.alt.toLocaleString()} ft</div></div>
+    <div class="ditem"><div class="dlabel">Speed</div><div class="dvalue">${f.spd} kt</div></div>
+    <div class="ditem"><div class="dlabel">Vert rate</div><div class="dvalue">${vr} fpm</div></div>
+    <div class="ditem"><div class="dlabel">Heading</div><div class="dvalue">${f.track}°</div></div>
+    <div class="ditem"><div class="dlabel">Origin</div><div class="dvalue">${f.orig}</div></div>
+    <div class="ditem"><div class="dlabel">Dest</div><div class="dvalue">${f.dest}</div></div>
+    <div class="ditem"><div class="dlabel">Type</div><div class="dvalue">${f.type.charAt(0).toUpperCase()+f.type.slice(1)}</div></div>
+    <div class="ditem"><div class="dlabel">Hex</div><div class="dvalue" style="font-size:10px;font-family:monospace">${f.hex.toUpperCase()}</div></div>
+    ${f.aircraftType?`<div class="ditem" style="grid-column:span 2"><div class="dlabel">Aircraft</div><div class="dvalue">${f.aircraftType}</div></div>`:''}` ;
+}
+
+function renderBrands() {
+  const sorted = Object.entries(dailyBrands)
+    .map(([b,s]) => ({ brand:b, count:s.size }))
+    .sort((a,b) => b.count - a.count);
+  const el = document.getElementById('brand-counts');
+  if (!sorted.length) { el.textContent = 'No data yet'; return; }
+  el.innerHTML = sorted.map((item,i) =>
+    `${i>0?'<span class="bsep"> · </span>':''}<span class="bval">${item.count}</span> <span>${item.brand}</span>`
+  ).join('');
+}
+
+function updateClock() {
+  document.getElementById('clock').textContent=new Date().toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+
+d3.json('https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json').then(us=>{
+  draw(us);
+  window.addEventListener('resize',()=>draw(us));
+  fetchAircraft();
+  setInterval(fetchAircraft, 2000);
+  setInterval(updateClock, 1000);
+  updateClock();
+  let counterSlide = 1;
+  setInterval(() => {
+    counterSlide = counterSlide === 1 ? 2 : 1;
+    document.getElementById('counter-slide-1').style.transform = counterSlide === 1 ? 'translateY(0)' : 'translateY(-100%)';
+    document.getElementById('counter-slide-2').style.transform = counterSlide === 1 ? 'translateY(100%)' : 'translateY(0)';
+  }, 8000);
+
+  // Touch scrolling for flight list
+  const flightList = document.getElementById('flight-list');
+  let touchStartY = 0, scrollStartTop = 0, touchMoved = false;
+  flightList.addEventListener('touchstart', e => {
+    touchStartY = e.touches[0].clientY;
+    scrollStartTop = flightList.scrollTop;
+    touchMoved = false;
+  }, { passive: true });
+  flightList.addEventListener('touchmove', e => {
+    touchMoved = true;
+    flightList.scrollTop = scrollStartTop + (touchStartY - e.touches[0].clientY);
+  }, { passive: true });
+});
+</script>
+</body>
+</html>
